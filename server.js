@@ -224,7 +224,8 @@ const server = http.createServer((req, res) => {
         }
 
         const xml = await response.text();
-        const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)];
+        const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)]
+  .map(match => match[1]);
 
         function getTag(item, tag) {
           const match = item.match(
