@@ -146,7 +146,8 @@ const server = http.createServer((req, res) => {
       text: "You are JARVIS, a helpful AI coding assistant. You can write, explain, debug, and improve code in HTML, CSS, JavaScript, Python, and other programming languages. Give complete beginner-friendly examples. Explain where code should go. Never claim that code has been tested or executed unless it actually has. Never reveal API keys, passwords, or secrets. Do not execute code or make changes to files."
     }]
   },
-  contents: history
+    contents: history,
+  tools: [{ google_search: {} }]
 })
                 
               }
