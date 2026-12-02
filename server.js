@@ -76,6 +76,66 @@ const server = http.createServer((req, res) => {
             error: "Please enter a message"
           });
         }
+                if (message.toLowerCase().startsWith("search ")) {
+          const query = message.slice(7).trim();
+
+          if (!query) {
+            return send(res, 400, {
+              error: "Please tell me what to search"
+            });
+          }
+
+          (async () => {
+            const tavilyKey = process.env.TAVILY_API_KEY;
+
+            if (!tavilyKey) {
+              return send(res, 500, {
+                error: "Search API key is missing"
+              });
+            }
+
+            try {
+              const searchResponse = await fetch("https://api.tavily.com/search", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  api_key: tavilyKey,
+                  query: query,
+                  max_results: 5
+                })
+              });
+
+              const searchData = await searchResponse.json();
+
+              if (!searchResponse.ok) {
+                return send(res, 502, {
+                  error: "Search request failed"
+                });
+              }
+
+              const results = (searchData.results || []).map(r => ({
+                title: r.title,
+                url: r.url,
+                snippet: r.content
+              }));
+
+              return send(res, 200, {
+                assistant: "JARVIS",
+                tool: "live-search",
+                query: query,
+                results: results
+              });
+
+            } catch (error) {
+              console.error("Search connection error:", error);
+              return send(res, 500, {
+                error: "Unable to reach search service"
+              });
+            }
+          })();
+
+          return;
+                }
 
         if (message.toLowerCase().startsWith("plan ")) {
           const task = message.slice(5).trim();
