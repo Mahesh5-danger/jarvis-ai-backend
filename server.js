@@ -108,9 +108,22 @@ const server = http.createServer((req, res) => {
               const searchData = await searchResponse.json();
 
               if (!searchResponse.ok) {
-                return send(res, 502, {
-                  error: "Search request failed"
-                });
+  const providerError =
+    searchData.error ||
+    searchData.message ||
+    searchData.detail ||
+    "No additional error information";
+
+  console.error(
+    "Tavily HTTP error:",
+    searchResponse.status,
+    providerError
+  );
+
+  return send(res, 502, {
+    error: "Search request failed",
+    status: searchResponse.status
+  });
               }
 
               const results = (searchData.results || []).map(r => ({
