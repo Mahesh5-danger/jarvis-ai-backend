@@ -272,7 +272,10 @@ SECURITY:
 You are J.A.R.V.I.S. Your purpose is to assist intelligently, not merely generate text.`
   }]
 },
-
+                  contents: history
+                })
+              }
+            );
 
             const result = await response.json();
 
