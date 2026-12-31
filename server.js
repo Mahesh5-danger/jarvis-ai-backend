@@ -287,8 +287,61 @@ ${agentInstructions}
 Use your available capabilities when appropriate.
 Never claim to have used a tool unless the backend actually used it.`
     }]
-  },
-  contents: history
+    },
+  contents: history,
+  tools: [{
+    functionDeclarations: [
+      {
+        name: "web_search",
+        description: "Search the live web using Tavily.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            query: { type: "STRING" }
+          },
+          required: ["query"]
+        }
+      },
+      {
+        name: "get_news",
+        description: "Retrieve recent news articles.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            topic: { type: "STRING" }
+          },
+          required: ["topic"]
+        }
+      },
+      {
+        name: "calculate",
+        description: "Calculate two numbers.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            a: { type: "NUMBER" },
+            b: { type: "NUMBER" },
+            operation: {
+              type: "STRING",
+              enum: ["add", "subtract", "multiply", "divide"]
+            }
+          },
+          required: ["a", "b", "operation"]
+        }
+      },
+      {
+        name: "create_task_plan",
+        description: "Create a step-by-step task plan.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            task: { type: "STRING" }
+          },
+          required: ["task"]
+        }
+      }
+    ]
+  }]
 })
 }
 );
@@ -300,22 +353,207 @@ Never claim to have used a tool unless the backend actually used it.`
                 error: "Gemini AI request failed"
               });
             }
+            const candidate = result.candidates?.[0];
+const parts = candidate?.content?.parts || [];
 
-            const reply = result.candidates?.[0]?.content?.parts
-              ?.map(part => part.text || "")
-              .join("")
-              .trim();
+const functionCallPart = parts.find(part => part.functionCall);
 
-            if (!reply) {
-              return send(res, 502, {
-                error: "Gemini returned an empty response"
-              });
+if (functionCallPart) {
+  const call = functionCallPart.functionCall;
+  const args = call.args || {};
+
+  let toolResult;
+
+  try {
+    if (call.name === "web_search") {
+      const tavilyKey = process.env.TAVILY_API_KEY;
+
+      if (!tavilyKey) {
+        throw new Error("Tavily API key is missing");
+      }
+
+      const searchResponse = await fetch(
+        "https://api.tavily.com/search",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            api_key: tavilyKey,
+            query: args.query,
+            max_results: 5
+          })
+        }
+      );
+
+      const searchData = await searchResponse.json();
+
+      if (!searchResponse.ok) {
+        throw new Error("Tavily search failed");
+      }
+
+      toolResult = {
+        results: (searchData.results || []).map(item => ({
+          title: item.title,
+          url: item.url,
+          snippet: item.content
+        }))
+      };
+
+    } else if (call.name === "get_news") {
+      const newsUrl = new URL(
+        "https://news.google.com/rss/search"
+      );
+
+      newsUrl.search = new URLSearchParams({
+        q: args.topic || "India",
+        hl: "en-IN",
+        gl: "IN",
+        ceid: "IN:en"
+      }).toString();
+
+      const newsResponse = await fetch(newsUrl);
+
+      if (!newsResponse.ok) {
+        throw new Error("News request failed");
+      }
+
+      const xml = await newsResponse.text();
+
+      toolResult = {
+        articles: [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)]
+          .slice(0, 5)
+          .map(match => ({
+            title: (
+              match[1].match(/<title>([\s\S]*?)<\/title>/)?.[1] || ""
+            ).replace(/<!\[CDATA\[|\]\]>/g, ""),
+            url: (
+              match[1].match(/<link>([\s\S]*?)<\/link>/)?.[1] || ""
+            ).trim()
+          }))
+      };
+
+    } else if (call.name === "calculate") {
+      const a = Number(args.a);
+      const b = Number(args.b);
+
+      if (!Number.isFinite(a) || !Number.isFinite(b)) {
+        throw new Error("Invalid numbers");
+      }
+
+      if (args.operation === "add") {
+        toolResult = { result: a + b };
+      } else if (args.operation === "subtract") {
+        toolResult = { result: a - b };
+      } else if (args.operation === "multiply") {
+        toolResult = { result: a * b };
+      } else if (args.operation === "divide" && b !== 0) {
+        toolResult = { result: a / b };
+      } else {
+        throw new Error("Invalid operation");
+      }
+
+    } else if (call.name === "create_task_plan") {
+      toolResult = {
+        task: args.task,
+        steps: [
+          "Define the goal.",
+          "Identify what is needed.",
+          "Break the goal into smaller tasks.",
+          "Complete the tasks one by one.",
+          "Review the progress."
+        ]
+      };
+
+    } else {
+      throw new Error("Unknown tool requested");
+    }
+
+    const followUpResponse = await fetch(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey
+        },
+        body: JSON.stringify({
+          system_instruction: {
+            parts: [{
+              text: agentInstructions +
+                "\nUse the tool result to give the user a clear final answer."
+            }]
+          },
+          contents: [
+            ...history,
+            candidate.content,
+            {
+              role: "user",
+              parts: [{
+                functionResponse: {
+                  name: call.name,
+                  response: toolResult
+                }
+              }]
             }
+          ]
+        })
+      }
+    );
 
-            return send(res, 200, {
-              assistant: "JARVIS",
-              reply: reply
-            });
+    const followUpResult = await followUpResponse.json();
+
+    if (!followUpResponse.ok) {
+      console.error("Gemini follow-up error:", followUpResult.error);
+      return send(res, 502, {
+        error: "Gemini could not process the tool result"
+      });
+    }
+
+    const finalReply = followUpResult.candidates?.[0]?.content?.parts
+      ?.map(part => part.text || "")
+      .join("")
+      .trim();
+
+    if (!finalReply) {
+      return send(res, 502, {
+        error: "Gemini returned an empty final response"
+      });
+    }
+
+    return send(res, 200, {
+      assistant: "JARVIS",
+      tool: call.name,
+      reply: finalReply
+    });
+
+  } catch (toolError) {
+    console.error("Tool execution error:", toolError);
+
+    return send(res, 500, {
+      error: "Tool execution failed"
+    });
+  }
+}
+
+const reply = parts
+  .map(part => part.text || "")
+  .join("")
+  .trim();
+
+if (!reply) {
+  return send(res, 502, {
+    error: "Gemini returned an empty response"
+  });
+}
+
+return send(res, 200, {
+  assistant: "JARVIS",
+  reply: reply
+});
+
+            
 
           } catch (error) {
             console.error("AI connection error:", error);
