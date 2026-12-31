@@ -70,14 +70,39 @@ const server = http.createServer((req, res) => {
         }
 
         const message = String(data.message || "").trim();
+        const agentMode = true;
+
+const agentInstructions = `
+You are an intelligent AI agent named J.A.R.V.I.S.
+
+Understand the user's goal before responding.
+
+Choose the appropriate available capability:
+- Web search for current information.
+- Calculator for mathematical calculations.
+- News for recent news.
+- Task planner for organizing goals.
+- Gemini for general questions, explanations and conversation.
+
+Use tools only when needed.
+Never invent search results or claim a tool was used when it wasn't.
+Explain your findings clearly.
+Reply in the user's language, English or Telugu.
+`;
 
         if (!message) {
           return send(res, 400, {
             error: "Please enter a message"
           });
         }
-                if (message.toLowerCase().startsWith("search ")) {
-          const query = message.slice(7).trim();
+           if (
+  /^(search|find|look up|research)\b/i.test(message.trim()) ||
+  /\b(latest|current|recent|today|right now)\b/i.test(message)
+) {     
+          const query = message.replace(
+  /^(search(?: the web for)?|find|look up|research)\s*/i,
+  ""
+).trim();
 
           if (!query) {
             return send(res, 400, {
@@ -254,7 +279,13 @@ SECURITY:
 - Never bypass permissions or security controls.
 - Never pretend an action was completed when it wasn't.
 
-Your purpose is to help naturally, intelligently and reliably.`
+Your purpose is to help naturally, intelligently and reliably.
+
+AGENT MODE:
+${agentInstructions}
+
+Use your available capabilities when appropriate.
+Never claim to have used a tool unless the backend actually used it.`
     }]
   },
   contents: history
