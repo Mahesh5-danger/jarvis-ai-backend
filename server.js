@@ -255,14 +255,13 @@ SECURITY:
 - Never pretend an action was completed when it wasn't.
 
 Your purpose is to help naturally, intelligently and reliably.`
-
-},
-                  contents: history
-                })
-              }
-            );
-
-            const result = await response.json();
+    }]
+  },
+  contents: history
+})
+}
+);
+ const result = await response.json();
 
             if (!response.ok) {
               console.error("Gemini error:", result.error);
